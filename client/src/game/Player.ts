@@ -72,7 +72,7 @@ export class PlayerEntity {
     if (!this.alive) return;
 
     const forward = new THREE.Vector3(Math.sin(this.rotY), 0, Math.cos(this.rotY));
-    const right = new THREE.Vector3(Math.cos(this.rotY), 0, -Math.sin(this.rotY));
+    const right = new THREE.Vector3(-Math.cos(this.rotY), 0, Math.sin(this.rotY));
     const move = new THREE.Vector3();
 
     if (keys['KeyW']) move.add(forward);

@@ -95,7 +95,9 @@ export function startOnlineGame(app: App, room: RoomDetail): GameSession {
     }
     if (type === 'room:status_changed') {
       const p = payload as { status: string };
-      if (p.status === 'finished') match.finished = true;
+      if (p.status === 'finished' && !match.finished) {
+        match.endMatch(match.getTopScorer());
+      }
     }
   });
 
@@ -170,6 +172,13 @@ function runGame(app: App, container: HTMLElement, opts: RunOptions): GameSessio
 
   const weapon = new WeaponSystem(scene);
   const hud = new HUD();
+  hud.setupClickToPlay(renderer.domElement);
+
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === renderer.domElement) {
+      hud.hideClickPrompt();
+    }
+  });
 
   const keys: Record<string, boolean> = {};
   window.addEventListener('keydown', e => { keys[e.code] = true; });
@@ -224,15 +233,21 @@ function runGame(app: App, container: HTMLElement, opts: RunOptions): GameSessio
 
   match.onRespawn = () => {
     localPlayer.respawn(randomSpawn());
+    if (document.pointerLockElement !== renderer.domElement) {
+      hud.showClickPrompt();
+    }
   };
 
   match.onMatchEnd = (winnerId) => {
     const winner = match.scores.get(winnerId);
     const scores = [...match.scores.values()];
     if (posInterval) clearInterval(posInterval);
-    ws?.disconnect();
+    document.exitPointerLock?.();
     hud.destroy();
-    showGameOver(winner?.displayName || 'Ninguém', scores, onExit);
+    showGameOver(winner?.displayName || 'Ninguém', scores, () => {
+      cleanup();
+      onExit();
+    });
   };
 
   let lastTime = performance.now();
@@ -249,8 +264,8 @@ function runGame(app: App, container: HTMLElement, opts: RunOptions): GameSessio
     match.update(dt);
 
     if (localPlayer.alive) {
-      localPlayer.update(dt, keys, arena.colliders);
       camCtrl.update(localPlayer, arena.colliders);
+      localPlayer.update(dt, keys, arena.colliders);
 
       if (shooting && document.pointerLockElement === renderer.domElement) {
         const dir = new THREE.Vector3();

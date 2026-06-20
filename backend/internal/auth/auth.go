@@ -70,17 +70,25 @@ func (s *Service) ParseToken(tokenStr string) (*Claims, error) {
 }
 
 func ValidateRegister(username, password, displayName string) error {
+	_, err := ValidateRegisterReason(username, password, displayName)
+	return err
+}
+
+func ValidateRegisterReason(username, password, displayName string) (string, error) {
+	username = strings.TrimSpace(username)
+	password = strings.TrimSpace(password)
+	displayName = strings.TrimSpace(displayName)
+
 	if !usernameRe.MatchString(username) {
-		return ErrInvalidInput
+		return "username", ErrInvalidInput
 	}
 	if utf8.RuneCountInString(password) < 6 {
-		return ErrInvalidInput
+		return "password", ErrInvalidInput
 	}
-	displayName = strings.TrimSpace(displayName)
 	if utf8.RuneCountInString(displayName) < 2 || utf8.RuneCountInString(displayName) > 16 {
-		return ErrInvalidInput
+		return "displayName", ErrInvalidInput
 	}
-	return nil
+	return "", nil
 }
 
 func NeonColorForUser(userID string) string {

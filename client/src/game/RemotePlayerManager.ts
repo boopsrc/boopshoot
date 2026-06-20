@@ -60,7 +60,7 @@ export class RemotePlayerManager {
         a.z + (b.z - a.z) * t
       );
       player.rotY = a.rotY + (b.rotY - a.rotY) * t;
-      player.group.rotation.y = player.rotY;
+      player.humanoid.setRotationY(player.rotY);
     }
   }
 

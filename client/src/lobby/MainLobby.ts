@@ -5,6 +5,7 @@ import { renderRoomLobby } from './RoomLobby';
 import { startOfflineGame } from '../game/GameEngine';
 
 export function renderMainLobby(app: App) {
+  app.container.innerHTML = '';
   const ws = new WebSocketManager();
   let rooms: PublicRoom[] = [];
 

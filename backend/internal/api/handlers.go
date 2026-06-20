@@ -50,6 +50,19 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+func registerValidationMessage(field string) string {
+	switch field {
+	case "username":
+		return "Usuário inválido: use 3–20 caracteres (letras, números ou _)"
+	case "password":
+		return "Senha deve ter no mínimo 6 caracteres"
+	case "displayName":
+		return "Nome de exibição deve ter entre 2 e 16 caracteres"
+	default:
+		return "Dados inválidos"
+	}
+}
+
 func (s *Server) userFromClaims(ctx context.Context) (*userProfile, error) {
 	claims, ok := ctx.Value(claimsKey).(*auth.Claims)
 	if !ok || claims == nil {
@@ -77,11 +90,18 @@ func (s *Server) Register(w http.ResponseWriter, r *http.Request) {
 		DisplayName string `json:"displayName"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		writeError(w, http.StatusBadRequest, "Corpo da requisição inválido")
 		return
 	}
-	if err := auth.ValidateRegister(req.Username, req.Password, req.DisplayName); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid input")
+
+	req.Username = strings.TrimSpace(req.Username)
+	req.Password = strings.TrimSpace(req.Password)
+	req.DisplayName = strings.TrimSpace(req.DisplayName)
+
+	field, err := auth.ValidateRegisterReason(req.Username, req.Password, req.DisplayName)
+	if err != nil {
+		msg := registerValidationMessage(field)
+		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
 
@@ -92,7 +112,7 @@ func (s *Server) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	color := auth.NeonColorForUser(id)
-	displayName := strings.TrimSpace(req.DisplayName)
+	displayName := req.DisplayName
 
 	_, err = s.DB.Exec(`
 		INSERT INTO users (id, username, password_hash, display_name, neon_color)
@@ -100,7 +120,7 @@ func (s *Server) Register(w http.ResponseWriter, r *http.Request) {
 	`, id, req.Username, hash, displayName, color)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
-			writeError(w, http.StatusConflict, "username already taken")
+			writeError(w, http.StatusConflict, "Usuário já existe")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "server error")

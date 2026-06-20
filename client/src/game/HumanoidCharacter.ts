@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { WeaponModel } from './WeaponModel';
 
+/** Procedural mesh faces -Z; game forward at yaw=0 is +Z */
+const MODEL_YAW_OFFSET = Math.PI;
+
 export class HumanoidCharacter {
   group: THREE.Group;
   weapon: WeaponModel;
@@ -71,7 +74,7 @@ export class HumanoidCharacter {
   }
 
   setRotationY(yaw: number) {
-    this.group.rotation.y = yaw;
+    this.group.rotation.y = yaw + MODEL_YAW_OFFSET;
   }
 
   updateAnimation(dt: number, isMoving: boolean) {

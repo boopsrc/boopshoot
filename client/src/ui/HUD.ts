@@ -38,6 +38,19 @@ export class HUD {
     this.clickEl.classList.add('hidden');
   }
 
+  showClickPrompt() {
+    this.clickEl.classList.remove('hidden');
+  }
+
+  setupClickToPlay(canvas: HTMLCanvasElement) {
+    this.clickEl.addEventListener('click', () => {
+      this.hideClickPrompt();
+      if (document.pointerLockElement !== canvas) {
+        canvas.requestPointerLock();
+      }
+    });
+  }
+
   update(hp: number, match: MatchManager) {
     this.hpEl.textContent = String(Math.max(0, hp));
     this.killsEl.textContent = `${match.localKills}/${match.localDeaths}`;
@@ -45,9 +58,14 @@ export class HUD {
 
     if (match.respawnCountdown > 0) {
       this.respawnEl.classList.remove('hidden');
+      this.hideClickPrompt();
       (this.el.querySelector('#respawn-count')!).textContent = Math.ceil(match.respawnCountdown).toString();
     } else {
       this.respawnEl.classList.add('hidden');
+    }
+
+    if (hp <= 0) {
+      this.hideClickPrompt();
     }
 
     const rows = [...match.scores.entries()]
