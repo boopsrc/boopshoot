@@ -1,0 +1,33 @@
+services:
+  boop-shoot:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - boop-data:/data
+    environment:
+      - JWT_SECRET=${JWT_SECRET}
+      - DB_PATH=/data/boop.db
+      - PORT=9001
+      - CLIENT_DIST=/app/client
+    expose:
+      - "9001"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - boop-shoot
+
+volumes:
+  boop-data:
+  caddy-data:
+  caddy-config:

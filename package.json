@@ -1,0 +1,15 @@
+{
+  "name": "boop-shoot",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev:client": "npm run dev --prefix client",
+    "dev:backend": "cd backend && go run ./cmd/server",
+    "build:client": "npm run build --prefix client",
+    "build:backend": "cd backend && go build -o server ./cmd/server",
+    "build": "npm run build:client && npm run build:backend",
+    "dev": "npm run dev:backend",
+    "electron:dev": "npm run dev --prefix electron",
+    "electron:build": "npm run build:client && npm run build --prefix electron"
+  }
+}

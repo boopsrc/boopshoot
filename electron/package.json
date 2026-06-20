@@ -1,0 +1,40 @@
+{
+  "name": "boop-shoot-electron",
+  "version": "1.0.0",
+  "description": "Boop Shoot - Cyberpunk Deathmatch",
+  "main": "dist/main.js",
+  "scripts": {
+    "dev": "tsc && electron .",
+    "build": "tsc && electron-builder",
+    "build:dir": "tsc && electron-builder --dir"
+  },
+  "build": {
+    "appId": "com.boopshoot.game",
+    "productName": "Boop Shoot",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "../client/dist/**/*"
+    ],
+    "win": {
+      "target": ["nsis"]
+    },
+    "mac": {
+      "target": ["dmg"]
+    },
+    "linux": {
+      "target": ["AppImage"]
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "electron-store": "^8.2.0"
+  }
+}

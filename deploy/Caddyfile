@@ -1,0 +1,3 @@
+{$DOMAIN:localhost} {
+    reverse_proxy boop-shoot:9001
+}
