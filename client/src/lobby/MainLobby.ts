@@ -3,16 +3,27 @@ import { api, type PublicRoom } from '../net/api';
 import { WebSocketManager } from '../net/WebSocketManager';
 import { renderRoomLobby } from './RoomLobby';
 import { startOfflineGame } from '../game/GameEngine';
+import { LobbyScene } from './LobbyScene';
 
 export function renderMainLobby(app: App) {
   app.container.innerHTML = '';
   const ws = new WebSocketManager();
   let rooms: PublicRoom[] = [];
 
+  const scene = new LobbyScene(app.user!.neonColor);
+  app.container.appendChild(scene.domElement);
+  scene.start();
+
+  const leaveLobby = (action: () => void) => {
+    ws.disconnect();
+    scene.dispose();
+    action();
+  };
+
   const el = document.createElement('div');
-  el.className = 'screen lobby-screen';
+  el.className = 'screen lobby-screen lobby-3d-ui';
   el.innerHTML = `
-    <div class="lobby-header">
+    <div class="lobby-header glass">
       <div class="player-info">
         <div class="avatar" style="color: ${app.user!.neonColor}; background: ${app.user!.neonColor}22"></div>
         <div>
@@ -20,19 +31,24 @@ export function renderMainLobby(app: App) {
           <div class="online-count" id="stats">${app.user!.totalKills} kills / ${app.user!.totalDeaths} deaths</div>
         </div>
       </div>
-      <div>
+      <div class="lobby-header-right">
         <span class="online-count" id="online-count">Online: ...</span>
-        <button class="danger" id="logout-btn" style="margin-left:12px">Sair</button>
+        <button class="danger" id="logout-btn">Sair</button>
       </div>
     </div>
-    <div class="lobby-actions">
-      <button class="primary" id="create-btn">Criar Sala</button>
-      <button id="join-code-btn">Entrar por Código</button>
-      <button id="offline-btn">Jogar Offline</button>
-    </div>
-    <div class="rooms-list">
+
+    <div class="lobby-rooms glass">
       <h2>Salas Públicas</h2>
       <div id="rooms-container"><p class="online-count">Carregando...</p></div>
+      <div class="lobby-rooms-actions">
+        <button id="create-btn">Criar Sala</button>
+        <button id="join-code-btn">Entrar por Código</button>
+      </div>
+    </div>
+
+    <div class="lobby-play">
+      <button class="play-btn" id="offline-btn">JOGAR</button>
+      <span class="play-hint">Modo offline contra bots · arraste para girar</span>
     </div>
   `;
   app.container.appendChild(el);
@@ -59,9 +75,8 @@ export function renderMainLobby(app: App) {
         const code = (btn as HTMLButtonElement).dataset.code!;
         try {
           const room = await api.joinRoom(code);
-          ws.disconnect();
           app.currentRoomId = room.id;
-          renderRoomLobby(app, room);
+          leaveLobby(() => renderRoomLobby(app, room));
         } catch (e) {
           alert(e instanceof Error ? e.message : 'Erro ao entrar');
         }
@@ -87,31 +102,28 @@ export function renderMainLobby(app: App) {
   });
 
   el.querySelector('#logout-btn')!.addEventListener('click', () => {
-    ws.disconnect();
-    app.logout();
+    leaveLobby(() => app.logout());
   });
 
   el.querySelector('#offline-btn')!.addEventListener('click', () => {
-    ws.disconnect();
-    startOfflineGame(app);
+    leaveLobby(() => startOfflineGame(app));
   });
 
   el.querySelector('#join-code-btn')!.addEventListener('click', () => {
     const code = prompt('Digite o código da sala (6 caracteres):');
     if (!code) return;
     api.joinRoom(code.toUpperCase()).then(room => {
-      ws.disconnect();
       app.currentRoomId = room.id;
-      renderRoomLobby(app, room);
+      leaveLobby(() => renderRoomLobby(app, room));
     }).catch(e => alert(e instanceof Error ? e.message : 'Erro'));
   });
 
   el.querySelector('#create-btn')!.addEventListener('click', () => {
-    showCreateModal(app, ws);
+    showCreateModal(app, leaveLobby);
   });
 }
 
-function showCreateModal(app: App, ws: WebSocketManager) {
+function showCreateModal(app: App, leaveLobby: (action: () => void) => void) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.innerHTML = `
@@ -144,9 +156,8 @@ function showCreateModal(app: App, ws: WebSocketManager) {
     try {
       const room = await api.createRoom(name, isPublic, maxPlayers);
       overlay.remove();
-      ws.disconnect();
       app.currentRoomId = room.id;
-      renderRoomLobby(app, room);
+      leaveLobby(() => renderRoomLobby(app, room));
     } catch (e) {
       alert(e instanceof Error ? e.message : 'Erro ao criar sala');
     }

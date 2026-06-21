@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { HumanoidCharacter } from './HumanoidCharacter';
+import { SoldierCharacter } from './SoldierCharacter';
+import type { CharacterAvatar } from './CharacterAvatar';
+
+const GRAVITY = 30;
+const JUMP_SPEED = 10;
 
 export class PlayerEntity {
   id: string;
   displayName: string;
   group: THREE.Group;
-  humanoid: HumanoidCharacter;
+  humanoid: CharacterAvatar;
   hp: number;
   maxHp = 100;
   isLocal: boolean;
@@ -28,7 +33,7 @@ export class PlayerEntity {
     this.hp = 100;
 
     this.group = new THREE.Group();
-    this.humanoid = new HumanoidCharacter(color);
+    this.humanoid = isLocal ? new SoldierCharacter(color) : new HumanoidCharacter(color);
     this.group.add(this.humanoid.group);
   }
 
@@ -82,30 +87,46 @@ export class PlayerEntity {
 
     this.isMoving = move.lengthSq() > 0;
 
+    let fwdAmt = 0;
+    let strafeAmt = 0;
     if (this.isMoving) {
+      const dir = move.clone().normalize();
+      fwdAmt = dir.dot(forward);
+      strafeAmt = dir.dot(right);
       move.normalize().multiplyScalar(this.speed * dt);
     }
 
-    const newPos = this.group.position.clone().add(move);
-    const playerBox = new THREE.Box3().setFromCenterAndSize(
-      newPos.clone().add(new THREE.Vector3(0, 0.9, 0)),
-      new THREE.Vector3(0.6, 1.8, 0.6)
-    );
+    // Horizontal movement with per-axis collision so we slide along walls.
+    const pos = this.group.position;
+    const collidesAt = (x: number, z: number): boolean => {
+      const box = new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(x, pos.y + 0.9, z),
+        new THREE.Vector3(0.6, 1.8, 0.6)
+      );
+      return colliders.some(c => box.intersectsBox(c));
+    };
 
-    let blocked = false;
-    for (const col of colliders) {
-      if (playerBox.intersectsBox(col)) {
-        blocked = true;
-        break;
-      }
+    if (move.x !== 0 && !collidesAt(pos.x + move.x, pos.z)) {
+      pos.x += move.x;
+    }
+    if (move.z !== 0 && !collidesAt(pos.x, pos.z + move.z)) {
+      pos.z += move.z;
     }
 
-    if (!blocked) {
-      this.group.position.copy(newPos);
+    // Vertical movement: jump + gravity, ground at y = 0.
+    const grounded = pos.y <= 0.0001;
+    if (grounded && keys['Space']) {
+      this.velocity.y = JUMP_SPEED;
     }
+    this.velocity.y -= GRAVITY * dt;
+    let ny = pos.y + this.velocity.y * dt;
+    if (ny <= 0) {
+      ny = 0;
+      this.velocity.y = 0;
+    }
+    pos.y = ny;
 
-    this.group.position.y = 0;
     this.humanoid.setRotationY(this.rotY);
-    this.humanoid.updateAnimation(dt, this.isMoving);
+    this.humanoid.updateAnimation(dt, this.isMoving, fwdAmt, strafeAmt);
   }
 }

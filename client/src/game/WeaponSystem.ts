@@ -1,102 +1,139 @@
 import * as THREE from 'three';
 import type { PlayerEntity } from './Player';
 
-interface Projectile {
-  mesh: THREE.Mesh;
-  light: THREE.PointLight;
-  velocity: THREE.Vector3;
+const MAX_RANGE = 200;
+const DAMAGE = 25;
+const TRACER_LIFE = 0.08;
+const TRACER_POOL = 16;
+
+interface Tracer {
+  line: THREE.Line;
   life: number;
-  ownerId: string;
-  active: boolean;
 }
 
 export class WeaponSystem {
   scene: THREE.Scene;
-  projectiles: Projectile[] = [];
-  poolSize = 30;
-  speed = 80;
-  lifetime = 2;
   cooldown = 0.25;
   lastShot = 0;
   onHit: ((ownerId: string, targetId: string) => void) | null = null;
   onShoot: ((ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => void) | null = null;
 
+  private tracers: Tracer[] = [];
+  private ray = new THREE.Ray();
+  private sphere = new THREE.Sphere();
+  private tmp = new THREE.Vector3();
+
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    for (let i = 0; i < this.poolSize; i++) {
-      const geo = new THREE.SphereGeometry(0.12, 8, 8);
-      const mat = new THREE.MeshBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.9 });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.visible = false;
-      const light = new THREE.PointLight(0x00ffff, 2, 4);
-      light.visible = false;
-      this.scene.add(mesh);
-      this.scene.add(light);
-      this.projectiles.push({ mesh, light, velocity: new THREE.Vector3(), life: 0, ownerId: '', active: false });
+    for (let i = 0; i < TRACER_POOL; i++) {
+      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+      const mat = new THREE.LineBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0 });
+      const line = new THREE.Line(geo, mat);
+      line.visible = false;
+      line.frustumCulled = false;
+      this.scene.add(line);
+      this.tracers.push({ line, life: 0 });
     }
   }
 
-  tryShoot(player: PlayerEntity, direction: THREE.Vector3, now: number): boolean {
+  tryShoot(
+    player: PlayerEntity,
+    direction: THREE.Vector3,
+    now: number,
+    players: Map<string, PlayerEntity>,
+    colliders: THREE.Box3[]
+  ): boolean {
     if (!player.alive || now - this.lastShot < this.cooldown) return false;
     this.lastShot = now;
 
-    const origin = player.getMuzzlePosition();
+    const origin = player.getMuzzlePosition().clone();
     const dir = direction.clone().normalize();
-
-    const proj = this.projectiles.find(p => !p.active);
-    if (!proj) return false;
-
-    proj.active = true;
-    proj.ownerId = player.id;
-    proj.life = this.lifetime;
-    proj.velocity.copy(dir).multiplyScalar(this.speed);
-    proj.mesh.position.copy(origin);
-    proj.mesh.visible = true;
-    proj.light.position.copy(origin);
-    proj.light.visible = true;
-
+    this.fireRay(origin, dir, player.id, players, colliders);
     this.onShoot?.(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z);
     return true;
   }
 
-  spawnRemoteShot(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, ownerId: string) {
-    const proj = this.projectiles.find(p => !p.active);
-    if (!proj) return;
-    proj.active = true;
-    proj.ownerId = ownerId;
-    proj.life = this.lifetime;
-    proj.velocity.set(dx, dy, dz).normalize().multiplyScalar(this.speed);
-    proj.mesh.position.set(ox, oy, oz);
-    proj.mesh.visible = true;
-    proj.light.position.set(ox, oy, oz);
-    proj.light.visible = true;
+  spawnRemoteShot(
+    ox: number, oy: number, oz: number,
+    dx: number, dy: number, dz: number,
+    ownerId: string,
+    players: Map<string, PlayerEntity>,
+    colliders: THREE.Box3[]
+  ) {
+    const origin = new THREE.Vector3(ox, oy, oz);
+    const dir = new THREE.Vector3(dx, dy, dz).normalize();
+    this.fireRay(origin, dir, ownerId, players, colliders);
   }
 
-  update(dt: number, players: Map<string, PlayerEntity>) {
-    for (const proj of this.projectiles) {
-      if (!proj.active) continue;
-      proj.mesh.position.add(proj.velocity.clone().multiplyScalar(dt));
-      proj.light.position.copy(proj.mesh.position);
-      proj.life -= dt;
-      if (proj.life <= 0) {
-        proj.active = false;
-        proj.mesh.visible = false;
-        proj.light.visible = false;
-        continue;
-      }
+  private fireRay(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    ownerId: string,
+    players: Map<string, PlayerEntity>,
+    colliders: THREE.Box3[]
+  ) {
+    this.ray.set(origin, dir);
 
-      for (const [id, player] of players) {
-        if (id === proj.ownerId || !player.alive) continue;
-        const hitCenter = player.getHitCenter();
-        const dist = proj.mesh.position.distanceTo(hitCenter);
-        if (dist < player.getHitRadius() + 0.12) {
-          player.takeDamage(25);
-          this.onHit?.(proj.ownerId, id);
-          proj.active = false;
-          proj.mesh.visible = false;
-          proj.light.visible = false;
-          break;
+    // Nearest wall along the ray bounds how far we can hit.
+    let blockDist = MAX_RANGE;
+    for (const box of colliders) {
+      if (this.ray.intersectBox(box, this.tmp)) {
+        const d = origin.distanceTo(this.tmp);
+        if (d < blockDist) blockDist = d;
+      }
+    }
+
+    // Nearest player hit before the wall.
+    let hitId = '';
+    let hitDist = blockDist;
+    const hitPoint = origin.clone().addScaledVector(dir, blockDist);
+    for (const [id, p] of players) {
+      if (id === ownerId || !p.alive) continue;
+      this.sphere.set(p.getHitCenter(), p.getHitRadius());
+      if (this.ray.intersectSphere(this.sphere, this.tmp)) {
+        const d = origin.distanceTo(this.tmp);
+        if (d < hitDist) {
+          hitDist = d;
+          hitId = id;
+          hitPoint.copy(this.tmp);
         }
+      }
+    }
+
+    this.spawnTracer(origin, hitPoint);
+
+    if (hitId) {
+      const target = players.get(hitId);
+      if (target) {
+        target.takeDamage(DAMAGE);
+        this.onHit?.(ownerId, hitId);
+      }
+    }
+  }
+
+  private spawnTracer(from: THREE.Vector3, to: THREE.Vector3) {
+    let tracer = this.tracers.find(t => t.life <= 0);
+    if (!tracer) tracer = this.tracers[0];
+
+    const pos = tracer.line.geometry.attributes.position as THREE.BufferAttribute;
+    pos.setXYZ(0, from.x, from.y, from.z);
+    pos.setXYZ(1, to.x, to.y, to.z);
+    pos.needsUpdate = true;
+    tracer.line.visible = true;
+    (tracer.line.material as THREE.LineBasicMaterial).opacity = 0.9;
+    tracer.life = TRACER_LIFE;
+  }
+
+  update(dt: number) {
+    for (const tracer of this.tracers) {
+      if (tracer.life <= 0) continue;
+      tracer.life -= dt;
+      const mat = tracer.line.material as THREE.LineBasicMaterial;
+      if (tracer.life <= 0) {
+        tracer.line.visible = false;
+        mat.opacity = 0;
+      } else {
+        mat.opacity = (tracer.life / TRACER_LIFE) * 0.9;
       }
     }
   }

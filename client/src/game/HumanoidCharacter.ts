@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { WeaponModel } from './WeaponModel';
+import type { CharacterAvatar } from './CharacterAvatar';
 
 /** Procedural mesh faces -Z; game forward at yaw=0 is +Z */
 const MODEL_YAW_OFFSET = Math.PI;
 
-export class HumanoidCharacter {
+export class HumanoidCharacter implements CharacterAvatar {
   group: THREE.Group;
   weapon: WeaponModel;
   private leftArm: THREE.Mesh;
@@ -12,6 +13,8 @@ export class HumanoidCharacter {
   private leftLeg: THREE.Mesh;
   private rightLeg: THREE.Mesh;
   private animTime = 0;
+  private idleTime = 0;
+  private baseY = 0;
   private neonColor: THREE.Color;
 
   constructor(neonColorHex: string) {
@@ -77,20 +80,44 @@ export class HumanoidCharacter {
     this.group.rotation.y = yaw + MODEL_YAW_OFFSET;
   }
 
-  updateAnimation(dt: number, isMoving: boolean) {
+  updateAnimation(dt: number, isMoving: boolean, fwd = 1, strafe = 0) {
+    const targetLean = isMoving ? -strafe * 0.18 : 0;
+    this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, targetLean, 0.15);
+
     if (!isMoving) {
       this.leftArm.rotation.x = THREE.MathUtils.lerp(this.leftArm.rotation.x, 0, 0.1);
       this.rightArm.rotation.x = THREE.MathUtils.lerp(this.rightArm.rotation.x, -0.15, 0.1);
-      this.leftLeg.rotation.x = 0;
-      this.rightLeg.rotation.x = 0;
+      this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, 0, 0.1);
+      this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, 0, 0.1);
+      this.leftLeg.rotation.z = THREE.MathUtils.lerp(this.leftLeg.rotation.z, 0, 0.1);
+      this.rightLeg.rotation.z = THREE.MathUtils.lerp(this.rightLeg.rotation.z, 0, 0.1);
       return;
     }
+
     this.animTime += dt * 8;
     const swing = Math.sin(this.animTime) * 0.4;
-    this.leftArm.rotation.x = swing;
-    this.rightArm.rotation.x = -swing - 0.15;
-    this.leftLeg.rotation.x = -swing * 0.6;
-    this.rightLeg.rotation.x = swing * 0.6;
+    const fwdSign = fwd >= 0 ? 1 : -1;
+
+    this.leftArm.rotation.x = swing * fwdSign;
+    this.rightArm.rotation.x = -swing * fwdSign - 0.15;
+    this.leftLeg.rotation.x = -swing * 0.6 * fwdSign;
+    this.rightLeg.rotation.x = swing * 0.6 * fwdSign;
+
+    const sideSpread = Math.abs(strafe) * 0.2;
+    this.leftLeg.rotation.z = THREE.MathUtils.lerp(this.leftLeg.rotation.z, -sideSpread, 0.2);
+    this.rightLeg.rotation.z = THREE.MathUtils.lerp(this.rightLeg.rotation.z, sideSpread, 0.2);
+  }
+
+  updateIdle(dt: number) {
+    this.idleTime += dt;
+    const breath = Math.sin(this.idleTime * 1.6);
+    this.group.position.y = this.baseY + breath * 0.025;
+    this.leftArm.rotation.x = THREE.MathUtils.lerp(this.leftArm.rotation.x, breath * 0.05, 0.1);
+    this.rightArm.rotation.x = THREE.MathUtils.lerp(this.rightArm.rotation.x, -0.15 + breath * 0.05, 0.1);
+    this.leftArm.rotation.z = THREE.MathUtils.lerp(this.leftArm.rotation.z, 0.06, 0.1);
+    this.rightArm.rotation.z = THREE.MathUtils.lerp(this.rightArm.rotation.z, -0.06, 0.1);
+    this.leftLeg.rotation.x = 0;
+    this.rightLeg.rotation.x = 0;
   }
 
   getMuzzleWorldPosition(target: THREE.Vector3): THREE.Vector3 {

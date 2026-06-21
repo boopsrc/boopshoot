@@ -9,6 +9,9 @@ export class HUD {
   crosshairEl: HTMLElement;
   respawnEl: HTMLElement;
   clickEl: HTMLElement;
+  scoreboardFullEl: HTMLElement;
+  scoreboardFullBody: HTMLElement;
+  private scoreboardVisible = false;
 
   constructor() {
     this.el = document.createElement('div');
@@ -23,6 +26,13 @@ export class HUD {
       <div class="scoreboard" id="scoreboard"><h4>Placar</h4><div id="scores"></div></div>
       <div class="respawn-overlay hidden" id="respawn"><h2>Respawn: <span id="respawn-count">3</span></h2></div>
       <div class="click-to-play" id="click-play"><p>Clique para jogar</p></div>
+      <div class="scoreboard-full hidden" id="scoreboard-full">
+        <h3>Placar</h3>
+        <div class="sbf-row sbf-head">
+          <span>Jogador</span><span>Kills</span><span>Deaths</span><span>KD</span>
+        </div>
+        <div id="scoreboard-full-body"></div>
+      </div>
     `;
     document.body.appendChild(this.el);
     this.hpEl = this.el.querySelector('#hud-hp')!;
@@ -32,6 +42,34 @@ export class HUD {
     this.crosshairEl = this.el.querySelector('.crosshair')!;
     this.respawnEl = this.el.querySelector('#respawn')!;
     this.clickEl = this.el.querySelector('#click-play')!;
+    this.scoreboardFullEl = this.el.querySelector('#scoreboard-full')!;
+    this.scoreboardFullBody = this.el.querySelector('#scoreboard-full-body')!;
+  }
+
+  showScoreboard() {
+    this.scoreboardVisible = true;
+    this.scoreboardFullEl.classList.remove('hidden');
+  }
+
+  hideScoreboard() {
+    this.scoreboardVisible = false;
+    this.scoreboardFullEl.classList.add('hidden');
+  }
+
+  private renderScoreboardFull(match: MatchManager) {
+    const rows = [...match.scores.values()]
+      .sort((a, b) => b.kills - a.kills)
+      .map(s => {
+        const kd = s.deaths === 0 ? s.kills.toFixed(2) : (s.kills / s.deaths).toFixed(2);
+        return `<div class="sbf-row">
+          <span style="color:${s.neonColor}">${s.displayName}</span>
+          <span>${s.kills}</span>
+          <span>${s.deaths}</span>
+          <span>${kd}</span>
+        </div>`;
+      })
+      .join('');
+    this.scoreboardFullBody.innerHTML = rows;
   }
 
   hideClickPrompt() {
@@ -73,6 +111,10 @@ export class HUD {
       .map(([, s]) => `<div class="score-row"><span style="color:${s.neonColor}">${s.displayName}</span><span>${s.kills}/${s.deaths}</span></div>`)
       .join('');
     this.scoreboardEl.innerHTML = rows;
+
+    if (this.scoreboardVisible) {
+      this.renderScoreboardFull(match);
+    }
   }
 
   destroy() {

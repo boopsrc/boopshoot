@@ -64,7 +64,7 @@ export function startOnlineGame(app: App, room: RoomDetail): GameSession {
 
   const ws = new WebSocketManager();
   let remoteManager: RemotePlayerManager | undefined;
-  let weaponRef: WeaponSystem | undefined;
+  let handleRemoteShot: ((ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, ownerId: string) => void) | undefined;
 
   ws.connect(`/ws/room/${room.id}`, (type, payload) => {
     if (type === 'pos') {
@@ -76,7 +76,7 @@ export function startOnlineGame(app: App, room: RoomDetail): GameSession {
     if (type === 'shoot') {
       const p = payload as { userId?: string; ox: number; oy: number; oz: number; dx: number; dy: number; dz: number };
       if (p.userId && p.userId !== app.user!.id) {
-        weaponRef?.spawnRemoteShot(p.ox, p.oy, p.oz, p.dx, p.dy, p.dz, p.userId);
+        handleRemoteShot?.(p.ox, p.oy, p.oz, p.dx, p.dy, p.dz, p.userId);
       }
     }
     if (type === 'room:leaderboard_update') {
@@ -112,7 +112,7 @@ export function startOnlineGame(app: App, room: RoomDetail): GameSession {
     },
   });
   remoteManager = session.remoteManager;
-  weaponRef = session.weapon;
+  handleRemoteShot = session.handleRemoteShot;
 
   return session;
 }
@@ -128,7 +128,11 @@ interface RunOptions {
 
 let posInterval: number | null = null;
 
-function runGame(app: App, container: HTMLElement, opts: RunOptions): GameSession & { remoteManager?: RemotePlayerManager; weapon?: WeaponSystem } {
+function runGame(app: App, container: HTMLElement, opts: RunOptions): GameSession & {
+  remoteManager?: RemotePlayerManager;
+  weapon?: WeaponSystem;
+  handleRemoteShot?: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, ownerId: string) => void;
+} {
   const { offline, match, room, ws, bots = [], onExit } = opts;
 
   const scene = new THREE.Scene();
@@ -184,6 +188,65 @@ function runGame(app: App, container: HTMLElement, opts: RunOptions): GameSessio
   window.addEventListener('keydown', e => { keys[e.code] = true; });
   window.addEventListener('keyup', e => { keys[e.code] = false; });
 
+  const onToggleView = (e: KeyboardEvent) => {
+    if (e.code !== 'KeyV' || e.repeat) return;
+    camCtrl.toggleMode();
+    localPlayer.humanoid.group.visible = camCtrl.mode === 'third';
+  };
+  window.addEventListener('keydown', onToggleView);
+
+  let paused = false;
+  const pauseEl = document.createElement('div');
+  pauseEl.className = 'pause-overlay hidden';
+  pauseEl.innerHTML = `
+    <div class="pause-menu">
+      <h2>Pausado</h2>
+      <button class="primary" id="resume-btn">Retornar ao Jogo</button>
+      <button id="quit-btn">Voltar ao Menu</button>
+    </div>
+  `;
+  document.body.appendChild(pauseEl);
+
+  const openPause = () => {
+    if (paused || match.finished) return;
+    paused = true;
+    pauseEl.classList.remove('hidden');
+    hud.hideClickPrompt();
+    document.exitPointerLock?.();
+  };
+  const resumeGame = () => {
+    if (!paused) return;
+    paused = false;
+    pauseEl.classList.add('hidden');
+    renderer.domElement.requestPointerLock?.();
+  };
+
+  pauseEl.querySelector('#resume-btn')!.addEventListener('click', resumeGame);
+  pauseEl.querySelector('#quit-btn')!.addEventListener('click', () => {
+    cleanup();
+    onExit();
+  });
+
+  const onEscape = (e: KeyboardEvent) => {
+    if (e.code !== 'Escape' || e.repeat) return;
+    if (paused) resumeGame();
+    else openPause();
+  };
+  window.addEventListener('keydown', onEscape);
+
+  const onTabDown = (e: KeyboardEvent) => {
+    if (e.code !== 'Tab') return;
+    e.preventDefault();
+    hud.showScoreboard();
+  };
+  const onTabUp = (e: KeyboardEvent) => {
+    if (e.code !== 'Tab') return;
+    e.preventDefault();
+    hud.hideScoreboard();
+  };
+  window.addEventListener('keydown', onTabDown);
+  window.addEventListener('keyup', onTabUp);
+
   renderer.domElement.addEventListener('click', () => hud.hideClickPrompt());
 
   let shooting = false;
@@ -202,10 +265,6 @@ function runGame(app: App, container: HTMLElement, opts: RunOptions): GameSessio
       match.registerKill(ownerId, targetId, app.user!.id);
 
       if (offline) {
-        if (targetId.startsWith('bot')) {
-          const bot = bots.find(b => b.player.id === targetId);
-          bot?.respawn();
-        }
         if (!localPlayer.alive && targetId === app.user!.id) {
           // respawn handled by match
         }
@@ -263,33 +322,41 @@ function runGame(app: App, container: HTMLElement, opts: RunOptions): GameSessio
 
     match.update(dt);
 
+    const combatPlayers = getCombatPlayers();
+
     if (localPlayer.alive) {
       camCtrl.update(localPlayer, arena.colliders);
-      localPlayer.update(dt, keys, arena.colliders);
 
-      if (shooting && document.pointerLockElement === renderer.domElement) {
-        const dir = new THREE.Vector3();
-        camera.getWorldDirection(dir);
-        weapon.tryShoot(localPlayer, dir, now / 1000);
+      if (!paused) {
+        localPlayer.update(dt, keys, arena.colliders);
+
+        if (shooting && document.pointerLockElement === renderer.domElement) {
+          const dir = new THREE.Vector3();
+          camera.getWorldDirection(dir);
+          weapon.tryShoot(localPlayer, dir, now / 1000, combatPlayers, arena.colliders);
+        }
       }
     }
 
-    bots.forEach(b => b.update(dt, localPlayer, getAllPlayers(), weapon, arena.colliders));
+    bots.forEach(b => b.update(dt, localPlayer, combatPlayers, weapon, arena.colliders));
     remoteManager.update(now);
 
-    const allPlayers = getAllPlayers();
-    allPlayers.set(localPlayer.id, localPlayer);
-    weapon.update(dt, allPlayers);
+    weapon.update(dt);
 
     hud.update(localPlayer.hp, match);
     renderer.render(scene, camera);
   };
 
-  function getAllPlayers(): Map<string, PlayerEntity> {
+  function getCombatPlayers(): Map<string, PlayerEntity> {
     const map = remoteManager.getPlayers();
     bots.forEach(b => map.set(b.player.id, b.player));
+    map.set(localPlayer.id, localPlayer);
     return map;
   }
+
+  const handleRemoteShot = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, ownerId: string) => {
+    weapon.spawnRemoteShot(ox, oy, oz, dx, dy, dz, ownerId, getCombatPlayers(), arena.colliders);
+  };
 
   loop();
 
@@ -317,11 +384,16 @@ function runGame(app: App, container: HTMLElement, opts: RunOptions): GameSessio
     cancelAnimationFrame(animId);
     if (posInterval) clearInterval(posInterval);
     window.removeEventListener('resize', onResize);
+    window.removeEventListener('keydown', onToggleView);
+    window.removeEventListener('keydown', onEscape);
+    window.removeEventListener('keydown', onTabDown);
+    window.removeEventListener('keyup', onTabUp);
     ws?.disconnect();
     hud.destroy();
+    pauseEl.remove();
     renderer.dispose();
     container.remove();
   };
 
-  return { cleanup, remoteManager, weapon };
+  return { cleanup, remoteManager, weapon, handleRemoteShot };
 }

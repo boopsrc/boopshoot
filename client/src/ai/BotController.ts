@@ -22,7 +22,7 @@ export class BotController {
     this.wanderTimer = 1 + Math.random() * 2;
   }
 
-  update(dt: number, localPlayer: PlayerEntity, _allPlayers: Map<string, PlayerEntity>, weapon: WeaponSystem, colliders: THREE.Box3[]) {
+  update(dt: number, localPlayer: PlayerEntity, allPlayers: Map<string, PlayerEntity>, weapon: WeaponSystem, colliders: THREE.Box3[]) {
     if (!this.player.alive) return;
 
     const dist = this.player.position.distanceTo(localPlayer.position);
@@ -39,7 +39,7 @@ export class BotController {
       if (this.shootTimer <= 0 && dist < 20) {
         const shootDir = dir.clone();
         shootDir.y = 0.1;
-        weapon.tryShoot(this.player, shootDir, performance.now() / 1000);
+        weapon.tryShoot(this.player, shootDir, performance.now() / 1000, allPlayers, colliders);
         this.shootTimer = 1.5;
       }
     } else {
